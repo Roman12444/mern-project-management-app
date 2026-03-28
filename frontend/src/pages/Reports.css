@@ -1,0 +1,114 @@
+.rep-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.rep-metric-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.rep-metric-value { font-size: 1.6rem; font-weight: 700; color: #1a1a2e; }
+.rep-metric-label { font-size: 0.85rem; color: #6b7280; }
+.rep-metric-change { font-size: 0.82rem; font-weight: 600; }
+.rep-up   { color: #16a34a; }
+.rep-down { color: #dc2626; }
+
+.rep-chart-card { margin-bottom: 1.25rem; }
+
+.rep-section-title {
+  font-size: 1rem;
+  font-weight: 700;
+  margin-bottom: 1rem;
+  color: #1a1a2e;
+}
+
+.rep-bar-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.75rem;
+  height: 140px;
+}
+
+.rep-bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1;
+  height: 100%;
+}
+
+.rep-bar-wrap {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+
+.rep-bar {
+  width: 100%;
+  background: #4f46e5;
+  border-radius: 4px 4px 0 0;
+  transition: height 0.3s ease;
+  min-height: 4px;
+  cursor: pointer;
+}
+.rep-bar:hover { background: #4338ca; }
+
+.rep-bar-label {
+  font-size: 0.75rem;
+  color: #9ca3af;
+  margin-top: 0.4rem;
+}
+
+/* Table */
+.rep-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.rep-table th {
+  text-align: left;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #9ca3af;
+  border-bottom: 1px solid #f3f4f6;
+}
+
+.rep-table td {
+  padding: 0.7rem 0.75rem;
+  border-bottom: 1px solid #f9fafb;
+  color: #374151;
+}
+
+.rep-table tr:last-child td { border-bottom: none; }
+
+.rep-row--active td { background: #f5f3ff; }
+
+.rep-view-btn {
+  background: #ede9fe;
+  color: #4f46e5;
+  border: none;
+  border-radius: 6px;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.rep-view-btn:hover { background: #ddd6fe; }
+
+.rep-preview {
+  margin-top: 1rem;
+  background: #f5f3ff;
+  border-radius: 8px;
+  padding: 1rem;
+  font-size: 0.88rem;
+  color: #4f46e5;
+}
