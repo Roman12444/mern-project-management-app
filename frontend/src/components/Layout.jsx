@@ -1,15 +1,17 @@
 import React, { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { LayoutDashboard, FolderKanban, CheckSquare, MessageSquare, BarChart3, Settings, LogOut, PanelLeftClose, PanelLeft } from 'lucide-react';
+import Avatar from './Avatar';
 import './Layout.css';
 
 const navItems = [
-  { to: '/dashboard', label: 'Dashboard', icon: '🏠' },
-  { to: '/projects',  label: 'Projects',  icon: '📁' },
-  { to: '/tasks',     label: 'Tasks',     icon: '✅' },
-  { to: '/messages',  label: 'Messages',  icon: '💬' },
-  { to: '/reports',   label: 'Reports',   icon: '📊' },
-  { to: '/settings',  label: 'Settings',  icon: '⚙️' },
+  { to: '/dashboard', label: 'Dashboard', Icon: LayoutDashboard },
+  { to: '/projects',  label: 'Projects',  Icon: FolderKanban },
+  { to: '/tasks',     label: 'Tasks',     Icon: CheckSquare },
+  { to: '/messages',  label: 'Messages',  Icon: MessageSquare },
+  { to: '/reports',   label: 'Reports',   Icon: BarChart3 },
+  { to: '/settings',  label: 'Settings',  Icon: Settings },
 ];
 
 export default function Layout() {
@@ -26,20 +28,20 @@ export default function Layout() {
     <div className={`layout ${collapsed ? 'layout--collapsed' : ''}`}>
       <aside className="sidebar">
         <div className="sidebar-top">
-          <div className="sidebar-logo">{collapsed ? 'M' : 'MyApp'}</div>
+          <div className="sidebar-logo">{collapsed ? 'P' : 'ProjectHub'}</div>
           <button className="sidebar-toggle" onClick={() => setCollapsed(c => !c)} title="Toggle sidebar">
-            {collapsed ? '›' : '‹'}
+            {collapsed ? <PanelLeft size={18} /> : <PanelLeftClose size={18} />}
           </button>
         </div>
 
         <nav className="sidebar-nav">
-          {navItems.map(({ to, label, icon }) => (
+          {navItems.map(({ to, label, Icon }) => (
             <NavLink
               key={to}
               to={to}
               className={({ isActive }) => `sidebar-link${isActive ? ' sidebar-link--active' : ''}`}
             >
-              <span className="sidebar-icon">{icon}</span>
+              <span className="sidebar-icon"><Icon size={18} strokeWidth={1.8} /></span>
               {!collapsed && <span className="sidebar-label">{label}</span>}
             </NavLink>
           ))}
@@ -47,7 +49,13 @@ export default function Layout() {
 
         <div className="sidebar-footer">
           <div className="sidebar-user">
-            <div className="sidebar-avatar">{user?.name?.[0]?.toUpperCase()}</div>
+            <Avatar
+              avatar={user?.avatar}
+              name={user?.name}
+              size={34}
+              className="sidebar-avatar"
+              imgClassName="sidebar-avatar-img"
+            />
             {!collapsed && (
               <div className="sidebar-user-info">
                 <span className="sidebar-user-name">{user?.name}</span>
@@ -56,7 +64,7 @@ export default function Layout() {
             )}
           </div>
           <button onClick={handleLogout} className="sidebar-logout" title="Logout">
-            {collapsed ? '⏻' : 'Logout'}
+            {collapsed ? <LogOut size={16} /> : <><LogOut size={14} style={{ marginRight: 6 }} /> Logout</>}
           </button>
         </div>
       </aside>

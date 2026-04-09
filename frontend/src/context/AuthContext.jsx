@@ -60,7 +60,7 @@ export function AuthProvider({ children }) {
   // Keep the ref pointing at the current logout function
   logoutRef.current = logout;
 
-  // Merge updated fields (name, email) into user state after a profile save
+  // Merge updated fields (name, email, avatar) into user state after a profile save
   const updateUser = (data) => setUser(prev => ({ ...prev, ...data }));
 
   return (

@@ -8,7 +8,7 @@ const router = express.Router();
 
 function signToken(user) {
   return jwt.sign(
-    { id: user._id, name: user.name, email: user.email },
+    { id: user._id },
     process.env.JWT_SECRET,
     { expiresIn: '7d' }
   );
@@ -22,14 +22,28 @@ router.post('/register', async (req, res) => {
     if (!name || !email || !password)
       return res.status(400).json({ message: 'All fields are required' });
 
-    if (await User.findOne({ email }))
+    const trimmedName = name.trim();
+    if (trimmedName.length < 1 || trimmedName.length > 100)
+      return res.status(400).json({ message: 'Name must be between 1 and 100 characters' });
+
+    const trimmedEmail = email.trim().toLowerCase();
+    if (trimmedEmail.length > 254)
+      return res.status(400).json({ message: 'Email is too long' });
+
+    if (password.length < 6)
+      return res.status(400).json({ message: 'Password must be at least 6 characters' });
+
+    if (await User.findOne({ email: trimmedEmail }))
       return res.status(400).json({ message: 'Email already registered' });
 
     const passwordHash = await bcrypt.hash(password, 10);
-    const user = await User.create({ name, email, passwordHash });
+    const user = await User.create({ name: trimmedName, email: trimmedEmail, passwordHash });
 
     const token = signToken(user);
-    res.status(201).json({ token, user: { id: user._id, name: user.name, email: user.email } });
+    res.status(201).json({
+      token,
+      user: { id: user._id, name: user.name, email: user.email, avatar: '' },
+    });
   } catch (err) {
     console.error('Register error:', err.message);
     res.status(500).json({ message: 'Server error, please try again' });
@@ -44,14 +58,17 @@ router.post('/login', async (req, res) => {
     if (!email || !password)
       return res.status(400).json({ message: 'All fields are required' });
 
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email: email.trim().toLowerCase() });
     if (!user) return res.status(400).json({ message: 'Invalid credentials' });
 
     const match = await bcrypt.compare(password, user.passwordHash);
     if (!match) return res.status(400).json({ message: 'Invalid credentials' });
 
     const token = signToken(user);
-    res.json({ token, user: { id: user._id, name: user.name, email: user.email } });
+    res.json({
+      token,
+      user: { id: user._id, name: user.name, email: user.email, avatar: user.avatar || '' },
+    });
   } catch (err) {
     console.error('Login error:', err.message);
     res.status(500).json({ message: 'Server error, please try again' });
@@ -59,6 +76,7 @@ router.post('/login', async (req, res) => {
 });
 
 // GET /api/auth/me  (protected)
+// Returns fresh user data from DB (auth middleware already fetched it).
 router.get('/me', authMiddleware, (req, res) => {
   res.json({ user: req.user });
 });
