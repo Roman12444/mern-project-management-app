@@ -2,24 +2,18 @@ const express  = require('express');
 const mongoose = require('mongoose');
 const Project  = require('../models/Project');
 const Task     = require('../models/Task');
+const Conversation = require('../models/Conversation');
+const Message      = require('../models/Message');
+const User         = require('../models/User');
 const authMiddleware = require('../middleware/auth');
+const { projectAccessFilter, canAccessProject, isProjectOwner } = require('../helpers/access');
 
 const router = express.Router();
 router.use(authMiddleware);
 
 // Score weights used to compute project progress from linked task statuses.
-// Kept in sync with the same constant in tasks.js.
 const SCORE_MAP = { todo: 0, 'in-progress': 50, done: 100 };
 
-/**
- * computedProgress is the authoritative progress value — always derived from
- * linked task statuses, never stored manually.
- *   - 0 linked tasks → 0
- *   - otherwise      → Math.round( sum(score per task) / taskCount )
- *
- * The schema's `progress` field is preserved in MongoDB for backward compatibility
- * but is intentionally excluded from all API responses. Use computedProgress only.
- */
 function deriveProgress(statuses) {
   const total = statuses.length;
   if (total === 0) return { computedProgress: 0, taskCount: 0 };
@@ -28,21 +22,25 @@ function deriveProgress(statuses) {
 }
 
 // GET /api/projects
-// Returns all user projects enriched with computedProgress and taskCount.
+// Returns projects the user owns OR is a member of.
 router.get('/', async (req, res) => {
   try {
-    const uid      = req.user.id;
-    const projects = await Project.find({ owner: uid }).sort({ createdAt: -1 }).lean();
+    const uid = req.user.id;
+    const projects = await Project
+      .find(projectAccessFilter(uid))
+      .populate('members', 'name email avatar')
+      .populate('owner', 'name email avatar')
+      .sort({ createdAt: -1 })
+      .lean();
 
     if (projects.length === 0) return res.json([]);
 
-    // Batch-fetch all tasks linked to any of this user's projects in one query.
+    // Batch-fetch ALL tasks linked to these projects (not filtered by owner —
+    // team members' tasks also count toward progress).
     const linkedTasks = await Task.find({
       project: { $in: projects.map(p => p._id) },
-      owner:   uid,
     }).select('project status').lean();
 
-    // Group statuses by project ID string for O(1) lookup.
     const tasksByProject = {};
     for (const t of linkedTasks) {
       const pid = t.project.toString();
@@ -63,8 +61,6 @@ router.get('/', async (req, res) => {
 });
 
 // POST /api/projects
-// Accepted: name, desc, status, due
-// NOTE: `progress` is not accepted. computedProgress is always derived from tasks.
 router.post('/', async (req, res) => {
   try {
     const { name, desc, status, due } = req.body;
@@ -78,10 +74,12 @@ router.post('/', async (req, res) => {
       desc:   desc?.trim()  || '',
       status: status        || 'active',
       due:    due?.trim()   || '—',
-      // `progress` deliberately omitted — display uses computedProgress from GET
     });
 
-    res.status(201).json({ ...project.toObject(), computedProgress: 0, taskCount: 0 });
+    // Populate owner for consistent response shape
+    await project.populate('owner', 'name email avatar');
+
+    res.status(201).json({ ...project.toObject(), members: [], computedProgress: 0, taskCount: 0 });
   } catch (err) {
     console.error('Create project error:', err.message);
     res.status(500).json({ message: 'Server error' });
@@ -89,21 +87,20 @@ router.post('/', async (req, res) => {
 });
 
 // PUT /api/projects/:id
-// Accepted: name, desc, status, due
-// NOTE: any `progress` value sent by the client is silently discarded here.
-// computedProgress is derived exclusively from linked tasks and cannot be
-// manually overridden through the API. Discarding it prevents stale stored
-// values from diverging from reality.
+// Owner-only: members cannot edit project details.
 router.put('/:id', async (req, res) => {
   if (!mongoose.Types.ObjectId.isValid(req.params.id))
     return res.status(400).json({ message: 'Invalid project id' });
 
   try {
-    const project = await Project.findOne({ _id: req.params.id, owner: req.user.id });
-    if (!project) return res.status(404).json({ message: 'Project not found' });
+    const project = await Project.findById(req.params.id);
+    if (!project || !canAccessProject(project, req.user.id))
+      return res.status(404).json({ message: 'Project not found' });
+
+    if (!isProjectOwner(project, req.user.id))
+      return res.status(403).json({ message: 'Only the project owner can edit project details' });
 
     const { name, desc, status, due } = req.body;
-    // `progress` intentionally excluded — see note above
     if (name   !== undefined) project.name   = name.trim();
     if (desc   !== undefined) project.desc   = desc.trim();
     if (status !== undefined) project.status = status;
@@ -111,17 +108,17 @@ router.put('/:id', async (req, res) => {
       const newDue = due.trim() || '—';
       if (newDue !== project.due) {
         project.due = newDue;
-        project.dueReminderSent = false; // reset reminder when due date changes
+        project.dueReminderSent = false;
       }
     }
 
     await project.save();
 
-    // Re-derive progress so the response is immediately up to date.
-    const linkedTasks = await Task.find({
-      project: project._id,
-      owner:   req.user.id,
-    }).select('status').lean();
+    // Re-derive progress from ALL tasks in this project (team-wide).
+    const linkedTasks = await Task.find({ project: project._id }).select('status').lean();
+
+    await project.populate('members', 'name email avatar');
+    await project.populate('owner', 'name email avatar');
 
     res.json({
       ...project.toObject(),
@@ -134,26 +131,125 @@ router.put('/:id', async (req, res) => {
 });
 
 // DELETE /api/projects/:id
-// Deletes the project. Tasks referencing it are NOT deleted — their project
-// field is set to null so they remain as standalone unlinked tasks.
+// Owner-only. Cleans up linked group chat and its messages.
+// Tasks are unlinked (project set to null), not deleted.
 router.delete('/:id', async (req, res) => {
   if (!mongoose.Types.ObjectId.isValid(req.params.id))
     return res.status(400).json({ message: 'Invalid project id' });
 
   try {
-    const project = await Project.findOneAndDelete({ _id: req.params.id, owner: req.user.id });
-    if (!project) return res.status(404).json({ message: 'Project not found' });
+    const project = await Project.findById(req.params.id);
+    if (!project || !isProjectOwner(project, req.user.id))
+      return res.status(404).json({ message: 'Project not found' });
 
-    // Nullify task.project for all tasks that referenced the deleted project.
-    // Tasks themselves are kept intact; only the project link is removed.
+    // 1. Nullify task.project for ALL tasks linked to this project (team-wide)
     await Task.updateMany(
-      { project: req.params.id, owner: req.user.id },
+      { project: project._id },
       { $set: { project: null } }
     );
+
+    // 2. Delete linked group conversation and its messages
+    const linkedConv = await Conversation.findOne({ linkedProject: project._id });
+    if (linkedConv) {
+      await Message.deleteMany({ conversation: linkedConv._id });
+      await Conversation.findByIdAndDelete(linkedConv._id);
+    }
+
+    // 3. Delete the project
+    await Project.findByIdAndDelete(project._id);
 
     res.json({ message: 'Project deleted' });
   } catch (err) {
     console.error('Delete project error:', err.message);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// ── Member management (owner-only) ──────────────────────────────────────────
+
+// POST /api/projects/:id/members
+// Add a member by email. Owner-only.
+router.post('/:id/members', async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id))
+    return res.status(400).json({ message: 'Invalid project id' });
+
+  try {
+    const project = await Project.findById(req.params.id);
+    if (!project || !isProjectOwner(project, req.user.id))
+      return res.status(404).json({ message: 'Project not found' });
+
+    const { email } = req.body;
+    if (!email || !email.trim())
+      return res.status(400).json({ message: 'Email is required' });
+
+    const userToAdd = await User.findOne({ email: email.trim().toLowerCase() }).select('name email avatar');
+    if (!userToAdd)
+      return res.status(404).json({ message: 'User not found' });
+
+    const addId = userToAdd._id.toString();
+
+    if (addId === req.user.id)
+      return res.status(400).json({ message: 'You are already the owner' });
+
+    if (project.members.some(m => m.toString() === addId))
+      return res.status(400).json({ message: 'User is already a member' });
+
+    project.members.push(userToAdd._id);
+    await project.save();
+
+    // If a linked group chat exists, add the new member to it
+    const linkedConv = await Conversation.findOne({ linkedProject: project._id });
+    if (linkedConv && !linkedConv.participants.some(p => p.toString() === addId)) {
+      linkedConv.participants.push(userToAdd._id);
+      await linkedConv.save();
+    }
+
+    await project.populate('members', 'name email avatar');
+    await project.populate('owner', 'name email avatar');
+
+    res.json(project.toObject());
+  } catch (err) {
+    console.error('Add member error:', err.message);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// DELETE /api/projects/:id/members/:userId
+// Remove a member. Owner-only. Cannot remove self.
+router.delete('/:id/members/:userId', async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id) ||
+      !mongoose.Types.ObjectId.isValid(req.params.userId))
+    return res.status(400).json({ message: 'Invalid id' });
+
+  try {
+    const project = await Project.findById(req.params.id);
+    if (!project || !isProjectOwner(project, req.user.id))
+      return res.status(404).json({ message: 'Project not found' });
+
+    const removeId = req.params.userId;
+
+    if (removeId === req.user.id)
+      return res.status(400).json({ message: 'Cannot remove yourself as owner' });
+
+    if (!project.members.some(m => m.toString() === removeId))
+      return res.status(400).json({ message: 'User is not a member' });
+
+    project.members = project.members.filter(m => m.toString() !== removeId);
+    await project.save();
+
+    // Also remove from linked group chat
+    const linkedConv = await Conversation.findOne({ linkedProject: project._id });
+    if (linkedConv) {
+      linkedConv.participants = linkedConv.participants.filter(p => p.toString() !== removeId);
+      await linkedConv.save();
+    }
+
+    await project.populate('members', 'name email avatar');
+    await project.populate('owner', 'name email avatar');
+
+    res.json(project.toObject());
+  } catch (err) {
+    console.error('Remove member error:', err.message);
     res.status(500).json({ message: 'Server error' });
   }
 });

@@ -135,3 +135,42 @@
   padding-top: 0.6rem;
   color: #111827;
 }
+
+/* ── Reports responsive ───────────────────────────────────────────────────── */
+@media (max-width: 768px) {
+  .rep-metrics {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .rep-breakdown-row {
+    grid-template-columns: 1fr;
+  }
+
+  .rep-bar-chart {
+    gap: 0.4rem;
+  }
+
+  .rep-bar-label {
+    font-size: 0.65rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .rep-metrics {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+  }
+
+  .rep-metric-value {
+    font-size: 1.2rem;
+  }
+
+  .rep-table {
+    font-size: 0.82rem;
+  }
+
+  .rep-table th,
+  .rep-table td {
+    padding: 0.45rem 0.5rem;
+  }
+}

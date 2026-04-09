@@ -4,6 +4,7 @@ const Task         = require('../models/Task');
 const Conversation = require('../models/Conversation');
 const Message      = require('../models/Message');
 const authMiddleware = require('../middleware/auth');
+const { projectAccessFilter } = require('../helpers/access');
 
 const router = express.Router();
 
@@ -23,8 +24,20 @@ function timeAgo(date) {
 router.get('/summary', async (req, res) => {
   try {
     const uid = req.user.id;
+    const accessFilter = projectAccessFilter(uid);
 
-    // ── Batch 1: all fully independent queries ───────────────────────────
+    // Get project IDs the user can access (for task queries)
+    const accessibleProjects = await Project.find(accessFilter).select('_id').lean();
+    const accessibleProjIds = accessibleProjects.map(p => p._id);
+
+    // Task filter: own tasks + tasks in accessible projects
+    const taskFilter = {
+      $or: [
+        { owner: uid },
+        { project: { $in: accessibleProjIds } },
+      ],
+    };
+
     const [
       totalProjects,
       totalTasks,
@@ -33,35 +46,24 @@ router.get('/summary', async (req, res) => {
       tasksDone,
       recentProjects,
       recentTasks,
-      // Conversation IDs where someone else sent a message the user hasn't read.
-      // sender: { $ne: uid }  → only messages FROM others (never from the user themselves)
-      // readBy: { $ne: uid }  → not yet read by the user
-      // Together these exclude any conversation where the only "unread" messages
-      // were sent by the user themselves.
       convIdsWithUnread,
-      // All conversation IDs the user participates in (used for message activity)
       userConvDocs,
     ] = await Promise.all([
-      Project.countDocuments({ owner: uid }),
-      Task.countDocuments({ owner: uid }),
-      Task.countDocuments({ owner: uid, status: 'todo' }),
-      Task.countDocuments({ owner: uid, status: 'in-progress' }),
-      Task.countDocuments({ owner: uid, status: 'done' }),
-      Project.find({ owner: uid }).sort({ updatedAt: -1 }).limit(5).select('name updatedAt createdAt'),
-      Task.find({ owner: uid }).sort({ updatedAt: -1 }).limit(5).select('title status updatedAt createdAt'),
+      Project.countDocuments(accessFilter),
+      Task.countDocuments(taskFilter),
+      Task.countDocuments({ ...taskFilter, status: 'todo' }),
+      Task.countDocuments({ ...taskFilter, status: 'in-progress' }),
+      Task.countDocuments({ ...taskFilter, status: 'done' }),
+      Project.find(accessFilter).sort({ updatedAt: -1 }).limit(5).select('name updatedAt createdAt'),
+      Task.find(taskFilter).sort({ updatedAt: -1 }).limit(5).select('title status updatedAt createdAt'),
       Message.distinct('conversation', { sender: { $ne: uid }, readBy: { $ne: uid } }),
       Conversation.find({ participants: uid }).select('_id'),
     ]);
 
     const userConvIds = userConvDocs.map(c => c._id);
 
-    // ── Batch 2: queries that depend on batch 1 results ──────────────────
     const [unreadConversationsCount, recentMessages] = await Promise.all([
-      // Cross-check the unread conversation IDs against conversations the user
-      // actually participates in — ensures the count is always scoped to this user.
       Conversation.countDocuments({ _id: { $in: convIdsWithUnread }, participants: uid }),
-      // Recent messages received (not sent) by the user — for activity feed.
-      // Only name is fetched from sender; message text is never exposed here.
       Message
         .find({ conversation: { $in: userConvIds }, sender: { $ne: uid } })
         .sort({ createdAt: -1 })
@@ -70,7 +72,6 @@ router.get('/summary', async (req, res) => {
         .select('sender createdAt'),
     ]);
 
-    // ── Build activity feed ──────────────────────────────────────────────
     const projectItems = recentProjects.map(p => ({
       text:  `Project "${p.name}" was ${p.createdAt.getTime() === p.updatedAt.getTime() ? 'created' : 'updated'}`,
       time:  timeAgo(p.updatedAt),

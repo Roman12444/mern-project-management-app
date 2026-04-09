@@ -99,8 +99,12 @@ app.use((err, _req, res, _next) => {
 const PORT = process.env.PORT || 5000;
 
 const { startScheduler } = require('./services/scheduler');
+const Conversation = require('./models/Conversation');
 
-connectDB().then(() => {
+connectDB().then(async () => {
+  // Drop legacy 2-person compound index (one-time migration, safe no-op after)
+  await Conversation.dropLegacyIndex();
+
   httpServer.listen(PORT, () => {
     console.log(`Server running on http://localhost:${PORT}`);
     startScheduler();
