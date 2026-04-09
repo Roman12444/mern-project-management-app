@@ -4,12 +4,9 @@ import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
 import Avatar from '../components/Avatar';
 import { Users } from 'lucide-react';
+import { SOCKET_URL } from '../config';
 import '../components/Layout.css';
 import './Messages.css';
-
-// Direct socket URL — bypasses the CRA proxy (which only handles HTTP).
-// Override REACT_APP_SOCKET_URL in .env for production.
-const SOCKET_URL = process.env.REACT_APP_SOCKET_URL || 'http://localhost:5000';
 
 export default function Messages() {
   const { user } = useAuth();

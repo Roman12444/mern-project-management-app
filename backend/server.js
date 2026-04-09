@@ -57,7 +57,11 @@ app.use(express.json({ limit: '50kb' }));
 // ── Static file serving for avatar uploads ───────────────────────────────────
 // Serves files from backend/uploads/avatars at /uploads/avatars/*
 // Only image files exist here; directory listing is disabled by default.
-app.use('/uploads/avatars', express.static(path.join(__dirname, 'uploads', 'avatars'), {
+// Override CORP to allow cross-origin loading (frontend and backend are on different domains in production).
+app.use('/uploads/avatars', (_req, res, next) => {
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  next();
+}, express.static(path.join(__dirname, 'uploads', 'avatars'), {
   maxAge: 0,
   etag: true,
   dotfiles: 'deny',
