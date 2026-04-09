@@ -32,6 +32,12 @@ const projectSchema = new mongoose.Schema(
       type: String,
       default: '—',
     },
+    // Tracks whether the 24-hour due-date reminder email has been sent.
+    // Reset to false if the due date is changed.
+    dueReminderSent: {
+      type: Boolean,
+      default: false,
+    },
   },
   { timestamps: true }
 );

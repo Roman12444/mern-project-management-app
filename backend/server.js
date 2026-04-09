@@ -35,6 +35,9 @@ const taskRoutes      = require('./routes/tasks');
 const dashboardRoutes = require('./routes/dashboard');
 const settingsRoutes  = require('./routes/settings');
 const messageRoutes   = require('./routes/messages');
+const reportsRoutes   = require('./routes/reports');
+
+const path       = require('path');
 
 const app        = express();
 const httpServer = http.createServer(app);
@@ -50,6 +53,15 @@ app.use(cors({
   credentials: true,
 }));
 app.use(express.json({ limit: '50kb' }));
+
+// ── Static file serving for avatar uploads ───────────────────────────────────
+// Serves files from backend/uploads/avatars at /uploads/avatars/*
+// Only image files exist here; directory listing is disabled by default.
+app.use('/uploads/avatars', express.static(path.join(__dirname, 'uploads', 'avatars'), {
+  maxAge: 0,
+  etag: true,
+  dotfiles: 'deny',
+}));
 
 // Rate limiter for auth routes only (brute-force protection)
 const authLimiter = rateLimit({
@@ -68,6 +80,7 @@ app.use('/api/tasks',     taskRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/settings',  settingsRoutes);
 app.use('/api/messages',  messageRoutes);
+app.use('/api/reports',   reportsRoutes);
 
 app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 
@@ -85,6 +98,11 @@ app.use((err, _req, res, _next) => {
 // ── Start ─────────────────────────────────────────────────────────────────────
 const PORT = process.env.PORT || 5000;
 
+const { startScheduler } = require('./services/scheduler');
+
 connectDB().then(() => {
-  httpServer.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));
+  httpServer.listen(PORT, () => {
+    console.log(`Server running on http://localhost:${PORT}`);
+    startScheduler();
+  });
 });

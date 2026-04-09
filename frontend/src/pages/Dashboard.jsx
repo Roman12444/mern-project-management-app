@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
+import { FolderKanban, CheckSquare, MessageSquare, BarChart3, Layers, ArrowRight, Clock } from 'lucide-react';
+import Avatar from '../components/Avatar';
 import '../components/Layout.css';
 import './Dashboard.css';
 
@@ -20,17 +22,25 @@ export default function Dashboard() {
       .finally(() => setLoading(false));
   }, []);
 
-  // Stat cards.
-  // Messages now uses real unread conversation count from MongoDB.
-  // Reports has no backend yet — kept as demo with honest labeling.
+  const completionRate = summary && summary.totalTasks > 0
+    ? `${Math.round((summary.tasksDone / summary.totalTasks) * 100)}%`
+    : '—';
+
   const stats = summary
     ? [
-        { label: 'Projects',      value: String(summary.totalProjects),          icon: '📁', to: '/projects', color: '#ede9fe', badge: false },
-        { label: 'Tasks',         value: String(summary.totalTasks),             icon: '✅', to: '/tasks',    color: '#d1fae5', badge: false },
-        { label: 'Messages',      value: String(summary.unreadConversationsCount), icon: '💬', to: '/messages', color: '#dbeafe', badge: summary.unreadConversationsCount > 0 },
-        { label: 'Reports (demo)', value: '—',                                   icon: '📊', to: '/reports',  color: '#fef3c7', badge: false },
+        { label: 'Projects', value: String(summary.totalProjects),             Icon: FolderKanban, to: '/projects', color: '#ede9fe', badge: false },
+        { label: 'Tasks',    value: String(summary.totalTasks),                Icon: CheckSquare,  to: '/tasks',    color: '#d1fae5', badge: false },
+        { label: 'Messages', value: String(summary.unreadConversationsCount),  Icon: MessageSquare, to: '/messages', color: '#dbeafe', badge: summary.unreadConversationsCount > 0 },
+        { label: 'Done rate', value: completionRate,                           Icon: BarChart3,    to: '/reports',  color: '#fef3c7', badge: false },
       ]
     : [];
+
+  const activityIconMap = {
+    '📁': <FolderKanban size={16} />,
+    '✅': <CheckSquare size={16} />,
+    '📋': <Layers size={16} />,
+    '💬': <MessageSquare size={16} />,
+  };
 
   return (
     <div className="page">
@@ -39,7 +49,13 @@ export default function Dashboard() {
           <h1 className="page-title">Welcome back, {user?.name}!</h1>
           <p className="page-subtitle">Here's what's happening today.</p>
         </div>
-        <div className="dash-avatar">{user?.name?.[0]?.toUpperCase()}</div>
+        <Avatar
+          avatar={user?.avatar}
+          name={user?.name}
+          size={44}
+          className="dash-avatar"
+          imgClassName="dash-avatar-img"
+        />
       </div>
 
       {error && <div className="dash-error">{error}</div>}
@@ -48,14 +64,14 @@ export default function Dashboard() {
       <section className="dash-stats">
         {loading
           ? [1, 2, 3, 4].map(n => <div key={n} className="dash-stat-card dash-stat-skeleton" />)
-          : stats.map(({ label, value, icon, to, color, badge }) => (
+          : stats.map(({ label, value, Icon, to, color, badge }) => (
               <button
                 key={label}
                 className="dash-stat-card"
                 style={{ '--card-bg': color }}
                 onClick={() => navigate(to)}
               >
-                <span className="dash-stat-icon">{icon}</span>
+                <span className="dash-stat-icon"><Icon size={26} strokeWidth={1.8} /></span>
                 <div>
                   <div className="dash-stat-value">{value}</div>
                   <div className="dash-stat-label">{label}</div>
@@ -91,12 +107,14 @@ export default function Dashboard() {
       <div className="card">
         <h2 className="dash-section-title">Recent Activity</h2>
         {loading ? (
-          <p className="dash-loading">Loading activity…</p>
+          <p className="dash-loading">Loading activity...</p>
         ) : summary?.recentActivity?.length > 0 ? (
           <div className="dash-activity">
             {summary.recentActivity.map((item, i) => (
               <div key={i} className="dash-activity-item">
-                <span className="dash-activity-icon">{item.icon}</span>
+                <span className="dash-activity-icon">
+                  {activityIconMap[item.icon] || <Clock size={16} />}
+                </span>
                 <span className="dash-activity-text">{item.text}</span>
                 <span className="dash-activity-time">{item.time}</span>
               </div>

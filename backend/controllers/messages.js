@@ -2,6 +2,8 @@ const mongoose = require('mongoose');
 const Conversation = require('../models/Conversation');
 const Message      = require('../models/Message');
 const User         = require('../models/User');
+const { sendMail, isConfigured: mailConfigured } = require('../services/mailer');
+const emailTemplates = require('../services/emailTemplates');
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -175,6 +177,22 @@ exports.sendMessage = async (req, res) => {
       lastMessageAt: message.createdAt,
     };
     conv.participants.forEach(pid => io.to(pid.toString()).emit('new_message', payload));
+
+    // Send email notification to the other participant (non-blocking)
+    if (mailConfigured) {
+      const recipientId = conv.participants.find(pid => pid.toString() !== req.user.id);
+      if (recipientId) {
+        User.findById(recipientId).select('name email notificationPrefs').lean()
+          .then(recipient => {
+            if (recipient && recipient.notificationPrefs?.messageEmails) {
+              const safePreview = text.slice(0, 200);
+              const { subject, html } = emailTemplates.newMessage(recipient.name, req.user.name, safePreview);
+              sendMail({ to: recipient.email, subject, html });
+            }
+          })
+          .catch(err => console.error('[MAIL] Message notification error:', err.message));
+      }
+    }
 
     res.status(201).json(message);
   } catch (err) {
