@@ -1,6 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 
+// In production, REACT_APP_API_URL points to the backend (e.g. "https://backend.example.com/api").
+// Strip the trailing /api so existing "/api/..." paths resolve correctly.
+// Locally this is empty — CRA's proxy handles it.
+const API_BASE = (process.env.REACT_APP_API_URL || '').replace(/\/api\/?$/, '');
+if (API_BASE) axios.defaults.baseURL = API_BASE;
+
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
