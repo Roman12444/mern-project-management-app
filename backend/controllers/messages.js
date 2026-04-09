@@ -283,7 +283,7 @@ exports.sendMessage = async (req, res) => {
         for (const recipientId of recipientIds) {
           User.findById(recipientId).select('name email notificationPrefs').lean()
             .then(recipient => {
-              if (recipient && recipient.notificationPrefs?.messageEmails) {
+              if (recipient && (recipient.notificationPrefs?.messageEmails !== false)) {
                 const safePreview = text.slice(0, 200);
                 const { subject, html } = emailTemplates.newMessage(recipient.name, req.user.name, safePreview, emailContext);
                 sendMail({ to: recipient.email, subject, html });

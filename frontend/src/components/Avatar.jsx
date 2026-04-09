@@ -1,19 +1,19 @@
 import React, { useState } from 'react';
+import { BACKEND_ORIGIN } from '../config';
 
 /**
  * Shared avatar component used across sidebar, dashboard, and settings.
  * - Renders <img> when a valid avatar filename exists and loads successfully.
  * - Falls back to initials circle on missing/empty avatar or load error.
- * - Uses relative URL (/uploads/avatars/...) so the dev proxy handles routing
- *   and helmet's Cross-Origin-Resource-Policy doesn't block the image.
+ * - Locally uses relative URL (CRA proxy forwards to backend).
+ * - In production uses the full backend URL.
  */
 export default function Avatar({ avatar, name, size = 34, className = '', imgClassName = '' }) {
   const [failed, setFailed] = useState(false);
 
   const hasAvatar = avatar && avatar.length > 0 && !failed;
 
-  // Relative URL — proxied to backend in dev, same-origin in production
-  const src = hasAvatar ? `/uploads/avatars/${avatar}` : null;
+  const src = hasAvatar ? `${BACKEND_ORIGIN}/uploads/avatars/${avatar}` : null;
 
   const initials = name?.[0]?.toUpperCase() || '?';
 

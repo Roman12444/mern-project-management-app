@@ -45,7 +45,7 @@ async function checkDueReminders() {
       if (dueDate > now && dueDate <= in24h) {
         const owner = await User.findById(project.owner).select('name email notificationPrefs').lean();
         if (!owner) continue;
-        if (!owner.notificationPrefs?.dueReminderEmails) continue;
+        if (owner.notificationPrefs?.dueReminderEmails === false) continue;
 
         const { subject, html } = templates.dueReminder(owner.name, project.name, project.due);
         await sendMail({ to: owner.email, subject, html });
@@ -65,7 +65,7 @@ async function sendWeeklySummaries() {
   try {
     const currentWeek = getISOWeek(new Date());
     const users = await User.find({
-      'notificationPrefs.weeklySummaryEmails': true,
+      'notificationPrefs.weeklySummaryEmails': { $ne: false },
       lastWeeklySummary: { $ne: currentWeek },
     }).select('name email lastWeeklySummary').lean();
 

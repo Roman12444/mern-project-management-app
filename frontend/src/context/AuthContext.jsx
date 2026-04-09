@@ -1,11 +1,10 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import axios from 'axios';
+import { BACKEND_ORIGIN } from '../config';
 
-// In production, REACT_APP_API_URL points to the backend (e.g. "https://backend.example.com/api").
-// Strip the trailing /api so existing "/api/..." paths resolve correctly.
-// Locally this is empty — CRA's proxy handles it.
-const API_BASE = (process.env.REACT_APP_API_URL || '').replace(/\/api\/?$/, '');
-if (API_BASE) axios.defaults.baseURL = API_BASE;
+// In production, point axios at the backend so relative /api/... paths resolve correctly.
+// Locally BACKEND_ORIGIN is empty — CRA's proxy handles it.
+if (BACKEND_ORIGIN) axios.defaults.baseURL = BACKEND_ORIGIN;
 
 const AuthContext = createContext(null);
 
