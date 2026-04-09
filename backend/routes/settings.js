@@ -244,34 +244,58 @@ router.delete('/account', sensitiveLimiter, async (req, res) => {
     if (!match)
       return res.status(400).json({ message: 'Incorrect password' });
 
-    // Cascade delete all user-owned data
     const uid = req.user.id;
 
-    // 1. Messages sent by the user
-    await Message.deleteMany({ sender: uid });
+    // ── 1. Remove user from projects they are a MEMBER of (not owner) ────
+    await Project.updateMany(
+      { members: uid },
+      { $pull: { members: uid } }
+    );
 
-    // 2. Conversations the user participated in (and remaining messages in those)
-    const userConvs = await Conversation.find({ participants: uid }).select('_id');
-    const convIds = userConvs.map(c => c._id);
-    await Message.deleteMany({ conversation: { $in: convIds } });
-    await Conversation.deleteMany({ _id: { $in: convIds } });
+    // ── 2. Handle group conversations ────────────────────────────────────
+    // Remove user from group chats they participate in.
+    // If a group drops below 2 participants, delete it and its messages.
+    const groupConvs = await Conversation.find({ participants: uid, isGroup: true });
+    for (const gc of groupConvs) {
+      gc.participants = gc.participants.filter(p => p.toString() !== uid);
+      if (gc.participants.length < 2) {
+        await Message.deleteMany({ conversation: gc._id });
+        await Conversation.findByIdAndDelete(gc._id);
+      } else {
+        await gc.save();
+      }
+    }
 
-    // 3. Nullify project references on tasks before deleting projects
-    const userProjects = await Project.find({ owner: uid }).select('_id');
-    const projIds = userProjects.map(p => p._id);
+    // ── 3. Handle direct conversations (delete entirely) ─────────────────
+    const directConvs = await Conversation.find({ participants: uid, isGroup: { $ne: true } }).select('_id');
+    const directConvIds = directConvs.map(c => c._id);
+    await Message.deleteMany({ conversation: { $in: directConvIds } });
+    await Conversation.deleteMany({ _id: { $in: directConvIds } });
+
+    // ── 4. Delete owned projects and clean up linked group chats ─────────
+    const ownedProjects = await Project.find({ owner: uid }).select('_id');
+    const ownedProjIds = ownedProjects.map(p => p._id);
+
+    // Delete linked group conversations for owned projects
+    const linkedConvs = await Conversation.find({ linkedProject: { $in: ownedProjIds } }).select('_id');
+    const linkedConvIds = linkedConvs.map(c => c._id);
+    await Message.deleteMany({ conversation: { $in: linkedConvIds } });
+    await Conversation.deleteMany({ _id: { $in: linkedConvIds } });
+
+    // Nullify project references on other users' tasks before deleting projects
     await Task.updateMany(
-      { project: { $in: projIds }, owner: { $ne: uid } },
+      { project: { $in: ownedProjIds }, owner: { $ne: uid } },
       { $set: { project: null } }
     );
 
-    // 4. Tasks and Projects
+    // ── 5. Delete user's own tasks and projects ──────────────────────────
     await Task.deleteMany({ owner: uid });
     await Project.deleteMany({ owner: uid });
 
-    // 5. Avatar files
+    // ── 6. Avatar files ──────────────────────────────────────────────────
     removeAvatarFiles(uid);
 
-    // 6. Delete the user account
+    // ── 7. Delete the user account ───────────────────────────────────────
     await User.findByIdAndDelete(uid);
 
     res.json({ message: 'Account deleted successfully' });

@@ -201,3 +201,152 @@
   font-size: 0.82rem !important;
   padding: 0.35rem 0.9rem !important;
 }
+
+/* ── Members section ──────────────────────────────────────────────────────── */
+.proj-members {
+  border-top: 1px solid #f3f4f6;
+  padding-top: 0.6rem;
+  margin-top: 0.2rem;
+}
+
+.proj-members-header {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  color: #6b7280;
+  font-weight: 500;
+  margin-bottom: 0.4rem;
+}
+
+.proj-add-member-btn,
+.proj-group-chat-btn {
+  margin-left: 0.15rem;
+}
+
+.proj-member-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.4rem;
+}
+
+.proj-member-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: #f3f4f6;
+  border-radius: 999px;
+  padding: 0.2rem 0.55rem 0.2rem 0.25rem;
+  font-size: 0.76rem;
+  color: #374151;
+}
+
+.proj-member-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #e0e7ff;
+  color: #4338ca;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.6rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.proj-member-avatar-img {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.proj-member-name {
+  max-width: 90px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.proj-member-remove {
+  background: none;
+  border: none;
+  color: #9ca3af;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  border-radius: 50%;
+  transition: color 0.15s, background 0.15s;
+}
+.proj-member-remove:hover {
+  color: #b91c1c;
+  background: #fee2e2;
+}
+
+/* ── Add member inline form ───────────────────────────────────────────────── */
+.proj-add-member-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.3rem;
+}
+
+.proj-member-input {
+  flex: 1;
+  min-width: 140px;
+  font-size: 0.82rem !important;
+  padding: 0.4rem 0.7rem !important;
+}
+
+.proj-member-add-btn {
+  font-size: 0.78rem !important;
+  padding: 0.38rem 0.75rem !important;
+}
+
+.proj-member-error {
+  width: 100%;
+  color: #b91c1c;
+  font-size: 0.76rem;
+  margin-top: 0.1rem;
+}
+
+/* ── Projects responsive ──────────────────────────────────────────────────── */
+@media (max-width: 768px) {
+  .proj-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .proj-tabs {
+    flex-wrap: wrap;
+  }
+
+  .proj-form-row {
+    flex-direction: column;
+  }
+
+  .proj-input,
+  .proj-select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .proj-date-input {
+    flex: 1 1 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .proj-card-top {
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .proj-card-actions {
+    align-self: flex-start;
+  }
+}

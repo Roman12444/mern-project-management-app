@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { LayoutDashboard, FolderKanban, CheckSquare, MessageSquare, BarChart3, Settings, LogOut, PanelLeftClose, PanelLeft } from 'lucide-react';
+import { LayoutDashboard, FolderKanban, CheckSquare, MessageSquare, BarChart3, Settings, LogOut, PanelLeftClose, PanelLeft, Menu, X } from 'lucide-react';
 import Avatar from './Avatar';
 import './Layout.css';
 
@@ -17,7 +17,14 @@ const navItems = [
 export default function Layout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  // Close mobile drawer on route change
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname]);
 
   const handleLogout = () => {
     logout();
@@ -25,12 +32,37 @@ export default function Layout() {
   };
 
   return (
-    <div className={`layout ${collapsed ? 'layout--collapsed' : ''}`}>
+    <div className={`layout${collapsed ? ' layout--collapsed' : ''}${mobileOpen ? ' layout--mobile-open' : ''}`}>
+      {/* Mobile hamburger */}
+      <button
+        className="mobile-hamburger"
+        onClick={() => setMobileOpen(true)}
+        aria-label="Open menu"
+      >
+        <Menu size={22} />
+      </button>
+
+      {/* Overlay for mobile drawer */}
+      {mobileOpen && (
+        <div className="sidebar-overlay" onClick={() => setMobileOpen(false)} />
+      )}
+
       <aside className="sidebar">
         <div className="sidebar-top">
           <div className="sidebar-logo">{collapsed ? 'P' : 'ProjectHub'}</div>
-          <button className="sidebar-toggle" onClick={() => setCollapsed(c => !c)} title="Toggle sidebar">
+          <button
+            className="sidebar-toggle"
+            onClick={() => setCollapsed(c => !c)}
+            title="Toggle sidebar"
+          >
             {collapsed ? <PanelLeft size={18} /> : <PanelLeftClose size={18} />}
+          </button>
+          <button
+            className="mobile-close"
+            onClick={() => setMobileOpen(false)}
+            aria-label="Close menu"
+          >
+            <X size={20} />
           </button>
         </div>
 

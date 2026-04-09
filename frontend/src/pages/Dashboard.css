@@ -170,3 +170,37 @@
   font-weight: 700;
   color: #111827;
 }
+
+/* ── Dashboard responsive ─────────────────────────────────────────────────── */
+@media (max-width: 768px) {
+  .dash-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .dash-stat-card {
+    padding: 1rem;
+  }
+
+  .dash-stat-icon { font-size: 1.4rem; }
+  .dash-stat-value { font-size: 1.15rem; }
+
+  .dash-breakdown-row {
+    gap: 1.25rem;
+  }
+
+  .dash-activity-item {
+    gap: 0.5rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .dash-stats {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+  }
+
+  .dash-stat-card {
+    padding: 0.85rem;
+    gap: 0.6rem;
+  }
+}

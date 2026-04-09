@@ -6,6 +6,11 @@ node_modules/
 .env.local
 .env.*.local
 
+# Uploaded files (avatars etc.) — keep .gitkeep for folder structure
+uploads/**
+!uploads/**/
+!uploads/**/.gitkeep
+
 # Logs
 *.log
 npm-debug.log*

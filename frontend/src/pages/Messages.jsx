@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { io } from 'socket.io-client';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
+import Avatar from '../components/Avatar';
+import { Users } from 'lucide-react';
 import '../components/Layout.css';
 import './Messages.css';
 
@@ -240,33 +242,56 @@ export default function Messages() {
           </p>
         )}
 
-        {conversations.map(conv => (
-          <button
-            key={conv._id}
-            className={`msgs-thread${conv._id === activeId ? ' msgs-thread--active' : ''}`}
-            onClick={() => openConversation(conv._id)}
-          >
-            <div className="msgs-thread-avatar">
-              {conv.participant.name?.[0]?.toUpperCase() ?? '?'}
-            </div>
-            <div className="msgs-thread-info">
-              <div className="msgs-thread-name">{conv.participant.name}</div>
-              <div className="msgs-thread-preview">
-                {conv.lastMessage || 'No messages yet'}
-              </div>
-            </div>
-            <div className="msgs-thread-meta">
-              <span className="msgs-thread-time">
-                {conv.lastMessageAt
-                  ? new Date(conv.lastMessageAt).toLocaleDateString()
-                  : ''}
-              </span>
-              {conv.unreadCount > 0 && (
-                <span className="msgs-unread">{conv.unreadCount}</span>
+        {conversations.map(conv => {
+          const threadName = conv.isGroup
+            ? conv.name
+            : conv.participant?.name ?? '?';
+          const threadAvatar = conv.isGroup
+            ? null
+            : conv.participant;
+          const threadSub = conv.isGroup
+            ? `${conv.participants?.length ?? 0} members`
+            : null;
+
+          return (
+            <button
+              key={conv._id}
+              className={`msgs-thread${conv._id === activeId ? ' msgs-thread--active' : ''}`}
+              onClick={() => openConversation(conv._id)}
+            >
+              {conv.isGroup ? (
+                <div className="msgs-thread-avatar msgs-thread-avatar--group">
+                  <Users size={16} />
+                </div>
+              ) : (
+                <Avatar
+                  avatar={threadAvatar?.avatar}
+                  name={threadAvatar?.name}
+                  size={36}
+                  className="msgs-thread-avatar"
+                  imgClassName="msgs-thread-avatar-img"
+                />
               )}
-            </div>
-          </button>
-        ))}
+              <div className="msgs-thread-info">
+                <div className="msgs-thread-name">{threadName}</div>
+                {threadSub && <div className="msgs-thread-sub">{threadSub}</div>}
+                <div className="msgs-thread-preview">
+                  {conv.lastMessage || 'No messages yet'}
+                </div>
+              </div>
+              <div className="msgs-thread-meta">
+                <span className="msgs-thread-time">
+                  {conv.lastMessageAt
+                    ? new Date(conv.lastMessageAt).toLocaleDateString()
+                    : ''}
+                </span>
+                {conv.unreadCount > 0 && (
+                  <span className="msgs-unread">{conv.unreadCount}</span>
+                )}
+              </div>
+            </button>
+          );
+        })}
       </aside>
 
       {/* ── Chat area ── */}
@@ -278,12 +303,28 @@ export default function Messages() {
         ) : (
           <>
             <div className="msgs-chat-header">
-              <div className="msgs-thread-avatar">
-                {activeConv?.participant.name?.[0]?.toUpperCase() ?? '?'}
-              </div>
+              {activeConv?.isGroup ? (
+                <div className="msgs-thread-avatar msgs-thread-avatar--group">
+                  <Users size={18} />
+                </div>
+              ) : (
+                <Avatar
+                  avatar={activeConv?.participant?.avatar}
+                  name={activeConv?.participant?.name}
+                  size={36}
+                  className="msgs-thread-avatar"
+                  imgClassName="msgs-thread-avatar-img"
+                />
+              )}
               <div>
-                <div className="msgs-chat-name">{activeConv?.participant.name}</div>
-                <div className="msgs-chat-status">{activeConv?.participant.email}</div>
+                <div className="msgs-chat-name">
+                  {activeConv?.isGroup ? activeConv.name : activeConv?.participant?.name}
+                </div>
+                <div className="msgs-chat-status">
+                  {activeConv?.isGroup
+                    ? `${activeConv.participants?.length ?? 0} members${activeConv.linkedProject ? ` · ${activeConv.linkedProject.name}` : ''}`
+                    : activeConv?.participant?.email}
+                </div>
               </div>
             </div>
 
@@ -304,6 +345,9 @@ export default function Messages() {
                     className={`msgs-bubble-row${mine ? ' msgs-bubble-row--mine' : ''}`}
                   >
                     <div className={`msgs-bubble${mine ? ' msgs-bubble--mine' : ''}`}>
+                      {activeConv?.isGroup && !mine && (
+                        <div className="msgs-bubble-sender">{msg.sender?.name}</div>
+                      )}
                       {msg.text}
                     </div>
                   </div>

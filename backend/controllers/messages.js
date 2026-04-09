@@ -2,8 +2,10 @@ const mongoose = require('mongoose');
 const Conversation = require('../models/Conversation');
 const Message      = require('../models/Message');
 const User         = require('../models/User');
+const Project      = require('../models/Project');
 const { sendMail, isConfigured: mailConfigured } = require('../services/mailer');
 const emailTemplates = require('../services/emailTemplates');
+const { canAccessProject } = require('../helpers/access');
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -11,19 +13,34 @@ function isValidId(id) {
   return mongoose.Types.ObjectId.isValid(id);
 }
 
-// Sort two user ID strings so storage order is always deterministic.
-// This makes the compound unique index on (participants.0, participants.1) work.
+// Sort two user ID strings for deterministic direct-chat lookup.
 function sortedPair(a, b) {
   return [a, b].sort();
 }
 
-// Shape a conversation document for the client.
-// Exposes only public user fields; never exposes passwordHash.
-function shapeConversation(conv, myId, unreadCount = 0) {
+// Shape a DIRECT conversation for the client.
+function shapeDirect(conv, myId, unreadCount = 0) {
   const other = conv.participants.find(p => p._id.toString() !== myId.toString());
   return {
     _id:           conv._id,
-    participant:   { _id: other._id, name: other.name, email: other.email },
+    isGroup:       false,
+    participant:   other ? { _id: other._id, name: other.name, email: other.email, avatar: other.avatar } : null,
+    lastMessage:   conv.lastMessage,
+    lastMessageAt: conv.lastMessageAt,
+    unreadCount,
+  };
+}
+
+// Shape a GROUP conversation for the client.
+function shapeGroup(conv, myId, unreadCount = 0) {
+  return {
+    _id:           conv._id,
+    isGroup:       true,
+    name:          conv.name,
+    linkedProject: conv.linkedProject || null,
+    participants:  conv.participants.map(p => ({
+      _id: p._id, name: p.name, email: p.email, avatar: p.avatar,
+    })),
     lastMessage:   conv.lastMessage,
     lastMessageAt: conv.lastMessageAt,
     unreadCount,
@@ -33,11 +50,13 @@ function shapeConversation(conv, myId, unreadCount = 0) {
 // ─── controllers ────────────────────────────────────────────────────────────
 
 // GET /api/messages/conversations
+// Returns both direct and group conversations.
 exports.getConversations = async (req, res) => {
   try {
     const conversations = await Conversation
       .find({ participants: req.user.id })
-      .populate('participants', 'name email')
+      .populate('participants', 'name email avatar')
+      .populate('linkedProject', 'name')
       .sort({ lastMessageAt: -1 });
 
     const shaped = await Promise.all(
@@ -47,7 +66,9 @@ exports.getConversations = async (req, res) => {
           sender:       { $ne: req.user.id },
           readBy:       { $ne: req.user.id },
         });
-        return shapeConversation(conv, req.user.id, unread);
+        return conv.isGroup
+          ? shapeGroup(conv, req.user.id, unread)
+          : shapeDirect(conv, req.user.id, unread);
       })
     );
 
@@ -59,8 +80,6 @@ exports.getConversations = async (req, res) => {
 };
 
 // GET /api/messages/conversations/:id
-// Also marks incoming messages as read (consistent auto-read on open).
-// Pagination-ready: accepts ?page=1&limit=50 — add UI controls later with no model changes.
 exports.getMessages = async (req, res) => {
   try {
     const { id } = req.params;
@@ -77,12 +96,11 @@ exports.getMessages = async (req, res) => {
 
     const messages = await Message
       .find({ conversation: conv._id })
-      .populate('sender', 'name email')
+      .populate('sender', 'name email avatar')
       .sort({ createdAt: 1 })
       .skip(skip)
       .limit(limit);
 
-    // Auto-mark incoming messages as read when the conversation is opened
     await Message.updateMany(
       { conversation: conv._id, sender: { $ne: req.user.id }, readBy: { $ne: req.user.id } },
       { $addToSet: { readBy: req.user.id } }
@@ -95,7 +113,7 @@ exports.getMessages = async (req, res) => {
   }
 };
 
-// POST /api/messages/conversations  — find or create a direct conversation
+// POST /api/messages/conversations — find or create a DIRECT conversation
 exports.createOrGetConversation = async (req, res) => {
   try {
     const { recipientEmail } = req.body;
@@ -105,7 +123,7 @@ exports.createOrGetConversation = async (req, res) => {
 
     const recipient = await User
       .findOne({ email: recipientEmail.trim().toLowerCase() })
-      .select('name email');
+      .select('name email avatar');
 
     if (!recipient)
       return res.status(404).json({ message: 'User not found' });
@@ -113,19 +131,90 @@ exports.createOrGetConversation = async (req, res) => {
     if (recipient._id.toString() === req.user.id)
       return res.status(400).json({ message: 'Cannot start a conversation with yourself' });
 
-    // Always store/query with participants sorted — enforces the unique index
     const pair = sortedPair(req.user.id, recipient._id.toString());
 
-    let conv = await Conversation.findOne({ participants: pair });
+    // Uniqueness for direct chats: find existing non-group conversation with these exact participants
+    let conv = await Conversation.findOne({
+      participants: pair,
+      isGroup: { $ne: true },
+    });
 
     if (!conv) {
-      conv = await Conversation.create({ participants: pair });
+      conv = await Conversation.create({ participants: pair, isGroup: false });
     }
 
-    await conv.populate('participants', 'name email');
-    res.json(shapeConversation(conv, req.user.id, 0));
+    await conv.populate('participants', 'name email avatar');
+    res.json(shapeDirect(conv, req.user.id, 0));
   } catch (err) {
     console.error('createOrGetConversation:', err.message);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// POST /api/messages/conversations/group — create a GROUP conversation
+exports.createGroupConversation = async (req, res) => {
+  try {
+    const { name, participantIds, linkedProjectId } = req.body;
+
+    if (!name || !name.trim())
+      return res.status(400).json({ message: 'Group name is required' });
+
+    if (!Array.isArray(participantIds) || participantIds.length < 1)
+      return res.status(400).json({ message: 'At least one other participant is required' });
+
+    // Validate all participant IDs
+    for (const pid of participantIds) {
+      if (!isValidId(pid))
+        return res.status(400).json({ message: `Invalid participant ID: ${pid}` });
+    }
+
+    // Build unique participant set including the creator
+    const allIds = [...new Set([req.user.id, ...participantIds])];
+
+    // Verify all participants exist
+    const users = await User.find({ _id: { $in: allIds } }).select('_id').lean();
+    if (users.length !== allIds.length)
+      return res.status(400).json({ message: 'One or more participants not found' });
+
+    // If linked to a project, validate all participants are project owner or members
+    let linkedProject = null;
+    if (linkedProjectId) {
+      if (!isValidId(linkedProjectId))
+        return res.status(400).json({ message: 'Invalid project ID' });
+
+      const project = await Project.findById(linkedProjectId).lean();
+      if (!project)
+        return res.status(404).json({ message: 'Project not found' });
+
+      // Every group participant must be the project owner or a member
+      for (const uid of allIds) {
+        if (!canAccessProject(project, uid))
+          return res.status(403).json({
+            message: 'All group participants must be members of the linked project',
+          });
+      }
+
+      // Only one group chat per project
+      const existing = await Conversation.findOne({ linkedProject: linkedProjectId });
+      if (existing)
+        return res.status(400).json({ message: 'A group chat already exists for this project' });
+
+      linkedProject = linkedProjectId;
+    }
+
+    const conv = await Conversation.create({
+      participants: allIds,
+      isGroup: true,
+      name: name.trim(),
+      linkedProject,
+    });
+
+    await conv.populate('participants', 'name email avatar');
+    await conv.populate('linkedProject', 'name');
+
+    res.status(201).json(shapeGroup(conv, req.user.id, 0));
+  } catch (err) {
+    console.error('createGroupConversation:', err.message);
     res.status(500).json({ message: 'Server error' });
   }
 };
@@ -145,7 +234,6 @@ exports.sendMessage = async (req, res) => {
     if (!text)
       return res.status(400).json({ message: 'Message cannot be empty' });
 
-    // Sender has implicitly read their own message
     const message = await Message.create({
       conversation: conv._id,
       sender:       req.user.id,
@@ -153,16 +241,15 @@ exports.sendMessage = async (req, res) => {
       readBy:       [req.user.id],
     });
 
-    await message.populate('sender', 'name email');
+    await message.populate('sender', 'name email avatar');
 
-    // Atomically update conversation preview
     const preview = text.slice(0, 100);
     await Conversation.findByIdAndUpdate(conv._id, {
       lastMessage:   preview,
       lastMessageAt: message.createdAt,
     });
 
-    // Emit to every participant's room (including sender for multi-tab support)
+    // Emit to every participant's room
     const io = req.app.get('io');
     const payload = {
       conversationId: conv._id,
@@ -178,20 +265,33 @@ exports.sendMessage = async (req, res) => {
     };
     conv.participants.forEach(pid => io.to(pid.toString()).emit('new_message', payload));
 
-    // Send email notification to the other participant (non-blocking)
+    // Email notifications — all recipients (not just one)
     if (mailConfigured) {
-      const recipientId = conv.participants.find(pid => pid.toString() !== req.user.id);
-      if (recipientId) {
-        User.findById(recipientId).select('name email notificationPrefs').lean()
-          .then(recipient => {
-            if (recipient && recipient.notificationPrefs?.messageEmails) {
-              const safePreview = text.slice(0, 200);
-              const { subject, html } = emailTemplates.newMessage(recipient.name, req.user.name, safePreview);
-              sendMail({ to: recipient.email, subject, html });
-            }
-          })
-          .catch(err => console.error('[MAIL] Message notification error:', err.message));
-      }
+      const recipientIds = conv.participants.filter(pid => pid.toString() !== req.user.id);
+      const emailContext = conv.isGroup
+        ? { isGroup: true, groupName: conv.name || 'Group Chat', projectName: null }
+        : {};
+
+      // Resolve linked project name for group chats (non-blocking)
+      const contextReady = conv.isGroup && conv.linkedProject
+        ? Project.findById(conv.linkedProject).select('name').lean()
+            .then(p => { if (p) emailContext.projectName = p.name; })
+            .catch(() => {})
+        : Promise.resolve();
+
+      contextReady.then(() => {
+        for (const recipientId of recipientIds) {
+          User.findById(recipientId).select('name email notificationPrefs').lean()
+            .then(recipient => {
+              if (recipient && recipient.notificationPrefs?.messageEmails) {
+                const safePreview = text.slice(0, 200);
+                const { subject, html } = emailTemplates.newMessage(recipient.name, req.user.name, safePreview, emailContext);
+                sendMail({ to: recipient.email, subject, html });
+              }
+            })
+            .catch(err => console.error('[MAIL] Message notification error:', err.message));
+        }
+      });
     }
 
     res.status(201).json(message);
@@ -201,7 +301,7 @@ exports.sendMessage = async (req, res) => {
   }
 };
 
-// PATCH /api/messages/conversations/:id/read  — explicit mark-as-read
+// PATCH /api/messages/conversations/:id/read
 exports.markRead = async (req, res) => {
   try {
     const { id } = req.params;
